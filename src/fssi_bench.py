@@ -3,6 +3,7 @@ import os
 import random
 import tempfile
 import ramulator
+from afssi import AFSSIAllocator
 
 # --- DRAM Geometry matching DDR4_8Gb_x8 under RoBaRaCoCh ---
 NUM_BANKS = 16
@@ -258,9 +259,17 @@ def generate_workload(mode, accesses_per_domain, conf_ratio, seed=42):
             (2000, 0.20, "uniform"),
             (64,   0.00, "hammer"),  # Unprivileged attacker hammering its own pages
         ]
+    elif mode == "micro":
+        domain_specs = [
+            (400, 0.05, "hot"), (600, 0.08, "uniform"),
+            (300, 0.10, "hot"), (500, 0.04, "uniform"),
+            (800, 0.06, "hot"), (250, 0.12, "uniform"),
+            (450, 0.05, "uniform"), (350, 0.08, "hot"),
+        ]
     else:
         raise ValueError(f"Unknown workload mode: {mode}")
 
+    per_dom = (accesses_per_domain * 4) // len(domain_specs)
     per_domain = []
     for d, (num_pages, c_ratio, pattern) in enumerate(domain_specs):
         num_conf = int(num_pages * c_ratio)
@@ -273,14 +282,14 @@ def generate_workload(mode, accesses_per_domain, conf_ratio, seed=42):
             # Cycle across 16 pages so accesses continuously force row conflicts in the same banks
             aggressors = [i for i in range(0, min(num_pages, 64), 2)]
             idx = 0
-            while len(reqs) < accesses_per_domain:
+            while len(reqs) < per_dom:
                 vpage = aggressors[idx % len(aggressors)]
                 reqs.append(("LD", d, vpage, 0))
                 idx += 1
         elif pattern == "hot":
             # 40% of traffic targets a hot 2% subset of pages (triggers high row activations)
             hot_pages = list(range(max(8, num_pages // 50)))
-            while len(reqs) < accesses_per_domain:
+            while len(reqs) < per_dom:
                 if rng.random() < 0.40:
                     vpage = rng.choice(hot_pages)
                     reqs.append(("LD", d, vpage, rng.randrange(CACHELINES_PER_PAGE)))
@@ -289,24 +298,24 @@ def generate_workload(mode, accesses_per_domain, conf_ratio, seed=42):
                     burst = rng.randint(2, 5)
                     base_cl = rng.randrange(CACHELINES_PER_PAGE - burst)
                     for k in range(burst):
-                        if len(reqs) >= accesses_per_domain:
+                        if len(reqs) >= per_dom:
                             break
                         op = "ST" if rng.random() < 0.25 else "LD"
                         reqs.append((op, d, vpage, base_cl + k))
         else:
-            while len(reqs) < accesses_per_domain:
+            while len(reqs) < per_dom:
                 vpage = rng.randrange(num_pages)
                 burst = rng.randint(2, 5)
                 base_cl = rng.randrange(CACHELINES_PER_PAGE - burst)
                 for k in range(burst):
-                    if len(reqs) >= accesses_per_domain:
+                    if len(reqs) >= per_dom:
                         break
                     op = "ST" if rng.random() < 0.25 else "LD"
                     reqs.append((op, d, vpage, base_cl + k))
         per_domain.append(reqs)
 
     merged = []
-    for step in range(accesses_per_domain):
+    for step in range(per_dom):
         for d in range(len(domain_specs)):
             merged.append(per_domain[d][step])
     return merged, conf_flags
@@ -400,6 +409,7 @@ def run_strategy(name, allocator, requests, conf_flags, plugin_kind=None):
             "hit_rate": 100.0 * hits / total_ops,
             "frag_pct": 100.0 * frag_r / tot_r,
             "guard_pct": 100.0 * guard_r / tot_r,
+            "waste_pct": 100.0 * (frag_r + guard_r) / tot_r,
             "violations": violations,
             "extra": extra_keys,
         }
@@ -407,7 +417,7 @@ def run_strategy(name, allocator, requests, conf_flags, plugin_kind=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workload", choices=["hetero", "attack", "uniform"], default="hetero")
+    parser.add_argument("--workload", choices=["hetero", "attack", "micro", "uniform"], default="hetero")
     parser.add_argument("--conf", type=float, default=0.20, help="Confidential ratio (used in uniform mode)")
     parser.add_argument("--accesses", type=int, default=40000, help="Memory accesses per domain")
     parser.add_argument("--trh", type=int, default=500, help="RowHammer activation threshold")
@@ -424,7 +434,8 @@ def main():
         ("Graphene", BaseAllocator(), "Graphene"),
         ("SI",       SIAllocator(),   None),
         ("SSI",      SSIAllocator(),  None),
-        ("FSSI",     FSSIAllocator(), None),
+        ("FSSI",     FSSIAllocator(),  None),
+        ("AFSSI",    AFSSIAllocator(), None),
     ]
 
     results = []
@@ -440,7 +451,7 @@ def main():
     print("\n" + "=" * 102)
     print(f"Workload: {args.workload.upper()} | T_RH = {TRH} | Blast Radius = {BLAST_RADIUS}")
     print("-" * 102)
-    print(f"{'Strategy':<10} {'Cycles':>10} {'NormPerf':>9} {'AvgLat':>8} {'NormEnrg':>9} {'Hit%':>7} {'Frag%':>7} {'Guard%':>7} {'RH_Viol':>8}")
+    print(f"{'Strategy':<10} {'Cycles':>10} {'NormPerf':>9} {'AvgLat':>8} {'NormEnrg':>9} {'Hit%':>7} {'Frag%':>7} {'Guard%':>7} {'Waste%':>7} {'RH_Viol':>8}")
     print("-" * 102)
     for r in results:
         norm_perf = base_cycles / max(1, r["cycles"])
@@ -448,7 +459,7 @@ def main():
         print(
             f"{r['name']:<10} {r['cycles']:>10} {norm_perf:>9.3f} {r['avg_lat']:>8.1f} "
             f"{norm_enrg:>9.3f} {r['hit_rate']:>6.1f}% "
-            f"{r['frag_pct']:>6.1f}% {r['guard_pct']:>6.1f}% {r['violations']:>8}"
+            f"{r['frag_pct']:>6.1f}% {r['guard_pct']:>6.1f}% {r['waste_pct']:>6.1f}% {r['violations']:>8}"
         )
     print("=" * 102)
 

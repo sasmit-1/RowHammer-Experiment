@@ -110,3 +110,56 @@ plt.tight_layout()
 plt.savefig("figures/fig2_attack_trh.png", dpi=300, bbox_inches="tight")
 plt.close()
 print("Saved figures/fig1_uniform_sweep.png and figures/fig2_attack_trh.png")
+
+# --- Figure 3: Static FSSI vs. Adaptive FSSI (AFSSI) Capacity Waste & Speed ---
+w_labels = ["HETERO\n(4 Mixed Apps)", "ATTACK\n(T_RH = 128)", "MICRO\n(8 Services)"]
+wx = np.arange(len(w_labels))
+ww = 0.28
+
+fssi_frag,  fssi_guard  = [15.0, 20.6, 26.1], [3.0, 2.4, 2.5]
+afssi_frag, afssi_guard = [6.2,  8.1,  6.6],  [3.9, 4.3, 6.8]
+fssi_perf,  afssi_perf  = [0.988, 0.989, 0.998], [0.991, 0.990, 0.999]
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 4.2), dpi=300)
+fig.patch.set_facecolor("white")
+
+ax1.bar(wx - ww/2, fssi_frag,  ww, label="FSSI (Frag)",  color=CORAL, edgecolor="white")
+ax1.bar(wx - ww/2, fssi_guard, ww, bottom=fssi_frag, label="FSSI (Guard)", color=AMBER, edgecolor="white")
+ax1.bar(wx + ww/2, afssi_frag,  ww, label="AFSSI (Frag)",  color=NAVY, edgecolor="white")
+ax1.bar(wx + ww/2, afssi_guard, ww, bottom=afssi_frag, label="AFSSI (Guard)", color=TEAL, edgecolor="white")
+ax1.set_ylim(0, 35)
+ax1.set_xticks(wx)
+ax1.set_xticklabels(w_labels, fontweight="bold", fontsize=8.5)
+ax1.set_ylabel("Unused DRAM Capacity % (Lower = Better)", fontweight="bold")
+ax1.set_title("A. Total Memory Waste (FSSI vs. AFSSI)", fontweight="bold", color=NAVY)
+ax1.yaxis.grid(True, linestyle=":", alpha=0.6)
+ax1.set_axisbelow(True)
+ax1.spines[["top", "right"]].set_visible(False)
+for i in range(len(wx)):
+    ft = fssi_frag[i] + fssi_guard[i]
+    at = afssi_frag[i] + afssi_guard[i]
+    ax1.text(wx[i] - ww/2, ft + 0.7, f"{ft:.1f}%", ha="center", fontsize=8, fontweight="bold", color=CORAL)
+    ax1.text(wx[i] + ww/2, at + 0.7, f"{at:.1f}%", ha="center", fontsize=8, fontweight="bold", color=NAVY)
+ax1.legend(loc="upper left", ncol=2, fontsize=7.5, frameon=True, facecolor="white")
+
+p1 = ax2.bar(wx - ww/2, fssi_perf,  ww, label="Static FSSI", color=STEEL, edgecolor="white")
+p2 = ax2.bar(wx + ww/2, afssi_perf, ww, label="Adaptive FSSI (AFSSI)", color=NAVY, edgecolor="white")
+ax2.axhline(1.0, color=SLATE, linestyle="--", linewidth=0.9, label="Baseline (1.000)")
+ax2.set_ylim(0.96, 1.015)
+ax2.set_xticks(wx)
+ax2.set_xticklabels(w_labels, fontweight="bold", fontsize=8.5)
+ax2.set_ylabel("Normalized Performance (Higher = Better)", fontweight="bold")
+ax2.set_title("B. Performance Preservation (Zero RH Violations)", fontweight="bold", color=NAVY)
+ax2.yaxis.grid(True, linestyle=":", alpha=0.6)
+ax2.set_axisbelow(True)
+ax2.spines[["top", "right"]].set_visible(False)
+for bars in [p1, p2]:
+    for bar in bars:
+        h = bar.get_height()
+        ax2.text(bar.get_x() + bar.get_width()/2, h + 0.0012, f"{h:.3f}", ha="center", fontsize=8, fontweight="bold")
+ax2.legend(loc="lower right", fontsize=8, frameon=True, facecolor="white")
+
+plt.tight_layout()
+plt.savefig("figures/fig3_afssi_comparison.png", dpi=300, bbox_inches="tight")
+plt.close()
+print("Saved figures/fig3_afssi_comparison.png")

@@ -8,10 +8,11 @@ A cycle-accurate **Ramulator 2.1** (DDR4-2400) implementation and experimental e
 
 - **Zero Cross-Domain RowHammer Exposure:** SI, SSI, and FSSI eliminate 100% of cross-domain blast-radius violations (0 violations vs. 1,511–7,524 exposed confidential rows in unprotected Baseline).
 - **Threshold-Independent Defense ($T_{RH}$ Scaling):** Under an active RowHammer attack at $T_{RH}=128$, migration-based **AQUA** fires 270 row migrations and drops to **0.656× speed (+11.6% DRAM energy)**. **FSSI** stays locked at **0.989× speed** on commodity DDR4 with zero hardware counters.
-- **Research Motivation Exposed:** While static 64-row FSSI keeps memory overhead low on uniform workloads (**5.0%–10.9%**), heterogeneous mixed-size domains push its unused capacity up to **18.0%–23.0%**—motivating our next phase on **Adaptive Partition Sizing**.
+- **Adaptive Partition Sizing (AFSSI):** Replaces static 64-row partitions with demand-driven buddy slabs (16–128 rows) and subarray-boundary guard elision, cutting unused DRAM capacity by **43.3%–53.1%** across `HETERO` (**18.0% → 10.2%**), `ATTACK` (**23.0% → 12.5%**), and 8-service `MICRO` (**28.6% → 13.4%**) workloads while maintaining **0.990×–0.999×** speed and **0 RowHammer violations**.
 
 ![Uniform Confidentiality Sweep](figures/fig1_uniform_sweep.png)
 ![Active Attack Threshold Scaling](figures/fig2_attack_trh.png)
+![AFSSI vs Static FSSI](figures/fig3_afssi_comparison.png)
 
 ---
 
@@ -20,7 +21,8 @@ A cycle-accurate **Ramulator 2.1** (DDR4-2400) implementation and experimental e
 | Path | Description |
 | :--- | :--- |
 | `src/fssi_sim.py` | Phase 1 reproduction of Baseline, SI, SSI, and FSSI with physical address encoding (`RoBaRaCoCh`) and an automated subarray RowHammer layout auditor. |
-| `src/fssi_bench.py` | Phase 2 benchmark adding **AQUA** (`RITAddrMapper`), **Graphene** (`DDR4_VRR`), analytical DDR4-2400 energy modeling (Micron TN-40-07), heterogeneous workloads, and active attack traces with configurable `--trh`. |
+| `src/afssi.py` | **Adaptive FSSI (AFSSI)** allocator with power-of-two subarray buddy slabs (16–128 rows), boundary guard elision, and domain reclamation. |
+| `src/fssi_bench.py` | Phase 2–3 benchmark comparing **AFSSI**, **FSSI**, **SSI**, **SI**, **AQUA** (`RITAddrMapper`), and **Graphene** (`DDR4_VRR`) across `hetero`, `attack`, and `micro` workloads with Micron TN-40-07 energy modeling. |
 | `scripts/generate_plots.py` | Reproduces the charts in `figures/`. |
 | `figures/` | Generated comparison plots for uniform sweeps and $T_{RH}$ attack scaling. |
 
@@ -60,7 +62,10 @@ A cycle-accurate **Ramulator 2.1** (DDR4-2400) implementation and experimental e
 | **Graphene** | `1.000` | `0.999` / `1.000` | `0.995` / `0.999` | Modified `DDR4_VRR` DRAM + per-bank SRAM tables |
 | **SI** | `0.648` / 18.9% | `0.738` / `0.908` | `0.738` / `0.908` | Commodity DDR4 (OS-level allocator) |
 | **SSI** | `0.933` / 49.7% | `0.950` / `1.001` | `0.950` / `1.001` | Commodity DDR4 (OS-level allocator) |
-| **FSSI** | **`0.988` / 18.0%** | **`0.989` / `1.005`** | **`0.989` / `1.005`** | **Commodity DDR4 (OS-level allocator, 0 trackers)** |
+| **FSSI** | `0.988` / 18.0% | `0.989` / `1.005` | `0.989` / `1.005` | Commodity DDR4 (OS-level allocator, 0 trackers) |
+| **AFSSI (Ours)** | **`0.991` / 10.2%** | **`0.990` / `1.006`** | **`0.990` / `1.006`** | **Commodity DDR4 (Adaptive buddy slabs, 0 trackers)** |
+
+*On an 8-service `MICRO` workload (4%–12% secrets), **AFSSI** slashes total memory waste from **28.6%** (FSSI) and **85.1%** (SSI) down to **13.4%** (`-53.1%` vs. FSSI) at **0.999×** baseline speed with `RH_Viol = 0`.*
 
 ---
 
@@ -109,7 +114,7 @@ python3 scripts/generate_plots.py
 
 - [x] Implement and verify SI, SSI, and FSSI allocators with automated RowHammer distance auditing
 - [x] Benchmark against Ramulator 2.1 hardware trackers (AQUA, Graphene) under active attacks and dropping $T_{RH}$
-- [ ] **Adaptive Partition Sizing (AFSSI):** Dynamically select partition sizes (16/32/64/128 rows) and reclaim freed partitions to cut heterogeneous capacity waste
+- [x] **Adaptive Partition Sizing (AFSSI):** Implemented buddy slabs (16/32/64/128 rows), boundary guard elision, and reclamation—cutting mixed-workload capacity waste by **43.3%–53.1%**
 - [ ] **Tiered Protection:** Combine FSSI for confidential pages with lightweight probabilistic/approximate mitigation for ordinary shared memory
 
 ---
