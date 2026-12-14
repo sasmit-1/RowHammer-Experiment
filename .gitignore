@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.trace
+*.log
+.venv/
+ramulator2-venv/
+.DS_Store
+*:Zone.Identifier
